@@ -23,37 +23,74 @@ const shuffle = (list, r) => {
 };
 const sum = (list) => list.reduce((s, q) => s + q.m, 0);
 
-// ---------- paper code: A2S-<chapters>-<seed> ----------
+// ---------- paper code ----------
+// A2S-<chapters>-<seed> is enough when the paper depends on nothing but the choices.
+// A2N-<chapters>-<questions> lists the questions themselves, for a paper that skipped
+// what one student had already downloaded. It opens the same paper for everyone.
 const B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // no I, L, O or U
 export const newSeed = () => Array.from({ length: 4 }, () => B32[Math.floor(Math.random() * 32)]).join("");
 
-export function encodeCode({ subject, paper, mode, chapters, seed }) {
+export function encodeCode({ subject, paper, mode, chapters, seed, picks }) {
   let bits = 0n;
   subject.chapters.forEach((c, i) => { if (chapters.has(c.id)) bits |= 1n << BigInt(i); });
   let out = "";
   do { out = B32[Number(bits & 31n)] + out; bits >>= 5n; } while (bits);
-  return `${subject.letter}${paper}${mode === "all" ? "P" : "S"}-${out}-${seed}`;
+  return `${subject.letter}${paper}${mode === "all" ? "P" : picks ? "N" : "S"}-${out}-${picks || seed}`;
 }
 
 export function decodeCode(text) {
   const clean = String(text).trim().toUpperCase().replace(/^#/, "").replace(/\s+/g, "");
-  const m = clean.match(/^([AM])([12])([SP])-?([0-9A-Z]+)-([0-9A-Z]{4})$/);
+  const m = clean.match(/^([AM])([12])(?:([SP])-?([0-9A-Z]+)-([0-9A-Z]{4})|N-?([0-9A-Z]+)-([0-9A-Z]{3,}))$/);
   if (!m) return null;
   const fix = (s) => s.replace(/O/g, "0").replace(/[IL]/g, "1");
   const subject = SUBJECTS.find((s) => s.letter === m[1]);
   const paper = +m[2];
   if (subject.papers[paper].soon) return null;
   let bits = 0n;
-  for (const c of fix(m[4])) {
+  for (const c of fix(m[4] || m[6])) {
     const v = B32.indexOf(c);
     if (v < 0) return null;
     bits = (bits << 5n) | BigInt(v);
   }
   if (bits === 0n || bits >> BigInt(subject.chapters.length)) return null;
-  const seed = fix(m[5]);
-  if ([...seed].some((c) => !B32.includes(c))) return null;
+  const tail = fix(m[5] || m[7]);
+  if ([...tail].some((c) => !B32.includes(c))) return null;
+  if (m[7] && checkLetter(tail.slice(0, -1)) !== tail.at(-1)) return null;
   const chapters = new Set(subject.chapters.filter((_, i) => (bits >> BigInt(i)) & 1n).map((c) => c.id));
-  return { subject, paper, mode: m[3] === "P" ? "all" : "spm", chapters, seed };
+  return { subject, paper, mode: m[3] === "P" ? "all" : "spm", chapters, ...(m[7] ? { picks: tail } : { seed: tail }) };
+}
+
+// Two letters for each question: its place among all questions of that section.
+const shelf = (bank, subject, paper, sec) => bank
+  .filter((q) => q.s === subject.id && q.p === paper && q.sec === sec)
+  .sort((a, b) => (a.id < b.id ? -1 : 1));
+// A long code is easy to mistype, so its last letter checks the others.
+const checkLetter = (text) => B32[[...text].reduce((n, c, i) => n + B32.indexOf(c) * ((i % 30) + 1), 0) % 31];
+
+function encodePicks(bank, plan) {
+  let out = "";
+  for (const s of plan.sections) {
+    const all = shelf(bank, plan.subject, plan.paper, s.id);
+    for (const q of s.questions) {
+      const n = all.indexOf(q.parts[0]);
+      out += B32[n >> 5] + B32[n & 31];
+    }
+  }
+  return out + checkLetter(out);
+}
+// The questions of each section, or null when the code does not fit these chapters.
+function decodePicks(bank, { subject, paper, chapters, picks }) {
+  let at = 0;
+  const out = subject.papers[paper].sections.map((spec) => {
+    const all = shelf(bank, subject, paper, spec.id);
+    const n = Math.min(spec.count, all.filter((q) => chapters.has(q.c)).length);
+    return Array.from({ length: n }, () => {
+      const q = all[B32.indexOf(picks[at++]) * 32 + B32.indexOf(picks[at++])];
+      return q && chapters.has(q.c) ? q : null;
+    });
+  });
+  const flat = out.flat();
+  return at === picks.length - 1 && !flat.includes(null) && new Set(flat).size === flat.length ? out : null;
 }
 
 // ---------- typed chapters: "T4 1, F5-2, vektor" ----------
@@ -91,7 +128,8 @@ function levelTargets(count, ratio) {
 // and, where a ratio is given, close to the Rendah : Sederhana : Tinggi split.
 // `before` holds the questions of earlier sections: their chapters come second, and
 // a question that another trial paper repeats almost word for word (same `t`) is avoided.
-export function pickSet(pool, count, marks, ratio, r, before = []) {
+// `old` maps the ids of downloaded questions to how recent they are, from 0 to 1.
+export function pickSet(pool, count, marks, ratio, r, before = [], old = null) {
   if (pool.length <= count) return pool.slice();
   const target = ratio && levelTargets(count, ratio);
   const nChapters = new Set(pool.map((q) => q.c)).size;
@@ -105,6 +143,7 @@ export function pickSet(pool, count, marks, ratio, r, before = []) {
     for (const q of set) {
       per[q.c] = (per[q.c] || 0) + 1; lev[q.l]++;
       c += used[q.c] || 0;
+      if (old?.has(q.id)) c += 40 + 15 * old.get(q.id);
       if (q.t) { if (seen.includes(q.t)) c += 60; seen.push(q.t); }
     }
     for (const k in per) c += Math.max(0, per[k] - fair) * 6;
@@ -127,6 +166,18 @@ export function pickSet(pool, count, marks, ratio, r, before = []) {
     if (now < bestCost) { best = set; bestCost = now; }
   }
   return best;
+}
+
+// New questions only, as long as they still make a proper section.
+// After that, the new ones that are left and the ones downloaded longest ago.
+function pickNew(pool, count, marks, ratio, r, before, old) {
+  const fresh = pool.filter((q) => !old.has(q.id));
+  if (fresh.length >= count) {
+    const set = pickSet(fresh, count, marks, ratio, r, before);
+    const twins = [...before, ...set].map((q) => q.t).filter(Boolean);
+    if ((marks == null || sum(set) === marks) && new Set(twins).size === twins.length) return set;
+  }
+  return pickSet(pool, count, marks, ratio, r, before, old);
 }
 
 // One Bahagian C question: parts that total `marks`, from one trial paper where possible.
@@ -153,20 +204,25 @@ function pickParts(pool, marks, r) {
 const LEVEL = { R: 0, S: 1, T: 2 };
 
 /**
+ * `seed` or `picks` decides the questions. Returns null when `picks` does not fit the chapters.
  * @returns {{subject, paper, fmt, mode, seed, code, chapters, total, count, short,
  *   sections: {id, spec, questions: {number, marks, level, parts}[], answer, answerAll, marks, wanted, full}[]}}
  */
-export function planPaper(bank, { subject, paper, mode, chapters, seed }) {
+export function planPaper(bank, { subject, paper, mode, chapters, seed, picks, old }) {
   const fmt = subject.papers[paper];
-  const code = encodeCode({ subject, paper, mode, chapters, seed });
+  const code = encodeCode({ subject, paper, mode, chapters, seed, picks });
+  const given = picks ? decodePicks(bank, { subject, paper, chapters, picks }) : null;
+  if (picks && !given) return null;
   const r = rng(code);
   const pool = bank.filter((q) => q.s === subject.id && q.p === paper && chapters.has(q.c));
   let number = 1;
   const before = [];
-  const sections = fmt.sections.map((spec) => {
+  const sections = fmt.sections.map((spec, at) => {
     const avail = pool.filter((q) => q.sec === spec.id);
     let items = [];
-    if (spec.composite) {
+    if (given) {
+      items = given[at].map((q) => [q]);
+    } else if (spec.composite) {
       let rest = avail;
       while (rest.length && (mode === "all" || items.length < spec.count)) {
         const parts = pickParts(rest, spec.each, r);
@@ -178,12 +234,12 @@ export function planPaper(bank, { subject, paper, mode, chapters, seed }) {
     } else {
       // Sections where every question carries the same marks only need the count.
       const goal = spec.each ? null : spec.marks;
-      items = pickSet(avail, spec.count, goal, subject.difficulty, r, before).map((q) => [q]);
+      items = (old ? pickNew : pickSet)(avail, spec.count, goal, subject.difficulty, r, before, old).map((q) => [q]);
     }
     before.push(...items.flat());
     const questions = items
       .map((parts) => ({ parts, marks: sum(parts), level: Math.max(...parts.map((p) => LEVEL[p.l])), key: r() }))
-      .sort((a, b) => a.level - b.level || a.key - b.key)
+      .sort((a, b) => (given ? 0 : a.level - b.level || a.key - b.key))
       .map(({ parts, marks, level }) => ({ number: number++, parts, marks, level }));
     // Keep the SPM "answer any n" choice; shrink it only when questions are missing.
     const optional = spec.count - spec.answer;
@@ -205,4 +261,28 @@ export function planPaper(bank, { subject, paper, mode, chapters, seed }) {
     count: sections.reduce((s, x) => s + x.questions.length, 0),
     short: mode === "spm" ? sections.filter((s) => !s.full) : [],
   };
+}
+
+// ---------- not repeating what a student has downloaded ----------
+export const planIds = (plan) => plan.sections.flatMap((s) => s.questions.flatMap((q) => q.parts.map((p) => p.id)));
+
+// `seen` lists downloaded ids, oldest first. A near copy from another trial counts as downloaded too.
+export function recency(bank, seen) {
+  const old = new Map(), twin = new Map();
+  const at = new Map(seen.map((id, i) => [id, seen.length > 1 ? i / (seen.length - 1) : 0]));
+  for (const q of bank) if (q.t && at.has(q.id)) twin.set(q.t, Math.max(twin.get(q.t) ?? 0, at.get(q.id)));
+  for (const q of bank) {
+    const v = at.get(q.id) ?? (q.t ? twin.get(q.t) : undefined);
+    if (v !== undefined) old.set(q.id, v);
+  }
+  return old;
+}
+
+// A paper made of questions this student has not downloaded, as far as the bank allows.
+export function newPaper(bank, choice, seen = [], seed = newSeed()) {
+  const plan = planPaper(bank, { ...choice, seed });
+  const old = recency(bank, seen);
+  if (choice.mode === "all" || plan.fmt.sections.some((s) => s.composite)) return plan;
+  if (!planIds(plan).some((id) => old.has(id))) return plan;
+  return planPaper(bank, { ...choice, picks: encodePicks(bank, planPaper(bank, { ...choice, seed, old })) });
 }

@@ -1,19 +1,25 @@
 import { SUBJECTS } from "./spm.js";
-import { planPaper, newSeed, decodeCode, parseChapters } from "./plan.js";
+import { planPaper, newPaper, planIds, recency, decodeCode, parseChapters } from "./plan.js";
 import { buildPapers } from "./pdf.js";
 import { TEXT } from "./i18n.js";
 import { startTour, tourSeen } from "./tour.js";
 
 const $ = (id) => document.getElementById(id);
-const STORE = "latihan-ikut-bab";
+const STORE = "latihan-ikut-bab", SEEN = "latihan-ikut-bab-seen";
 
-const state = { lang: "bm", subject: SUBJECTS[0], paper: 2, mode: "spm", picked: {}, seed: null };
+const state = { lang: "bm", subject: SUBJECTS[0], paper: 2, mode: "spm", picked: {} };
 for (const s of SUBJECTS) state.picked[s.id] = new Set();
 
 let bank = null;     // question list once loaded
 let has = new Set(); // "subject|paper|chapter" that have questions
 let job = 0;         // increases whenever the choices change, so stale work is dropped
 let urls = [];
+let plan = null;     // the paper that the button makes
+let shared = false;  // that paper came from a code
+let kept = false;    // that paper has been downloaded
+let repeats = 0;     // how many of its questions were downloaded before
+let seen = [];       // ids of downloaded questions, oldest first
+let undo = null;     // the list before "start over"
 let t = TEXT.bm;
 
 // ---------- small helpers ----------
@@ -49,6 +55,30 @@ function restore() {
     for (const s of SUBJECTS)
       state.picked[s.id] = new Set((d.picked?.[s.id] || []).filter((id) => s.chapters.some((c) => c.id === id)));
   } catch { /* ignore broken data */ }
+}
+
+// ---------- downloaded questions, kept in this browser only ----------
+function readSeen() {
+  try {
+    const d = JSON.parse(localStorage.getItem(SEEN));
+    if (Array.isArray(d)) seen = d.filter((id) => typeof id === "string");
+  } catch { /* keep the list in memory */ }
+}
+function writeSeen(list) {
+  seen = list;
+  try { localStorage.setItem(SEEN, JSON.stringify(seen)); } catch { /* private browsing */ }
+}
+function keep() {
+  // Full practice holds every question, so counting it would leave nothing new.
+  if (!plan || plan.mode === "all" || kept) return;
+  readSeen(); // another tab may have added some
+  const ids = planIds(plan), now = new Set(ids);
+  writeSeen([...seen.filter((id) => !now.has(id)), ...ids]);
+  kept = true;
+  undo = null;
+  // Reloading should offer new questions, not this paper again.
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  drawSeen();
 }
 
 // ---------- drawing the choices ----------
@@ -164,10 +194,35 @@ function drawPreview(plan) {
   $("p-empty").hidden = want.length > 0;
 }
 
-function currentPlan(seed) {
+// Choose the next paper. `skip` holds more questions to leave out, such as the paper on screen.
+function choose(skip = []) {
+  shared = kept = false;
   const chapters = chosen();
-  if (!bank || !chapters.size) return null;
-  return planPaper(bank, { subject: state.subject, paper: state.paper, mode: state.mode, chapters, seed });
+  const drop = new Set(skip);
+  plan = bank && chapters.size
+    ? newPaper(bank, { subject: state.subject, paper: state.paper, mode: state.mode, chapters },
+      [...seen.filter((id) => !drop.has(id)), ...skip])
+    : null;
+  countRepeats();
+}
+function countRepeats() {
+  const old = bank ? recency(bank, seen) : new Map();
+  repeats = plan ? planIds(plan).filter((id) => old.has(id)).length : 0;
+}
+
+function drawSeen() {
+  const chapters = chosen();
+  const pool = bank && plan && plan.mode === "spm"
+    ? bank.filter((q) => q.s === state.subject.id && q.p === state.paper && chapters.has(q.c)) : [];
+  const old = pool.length ? recency(bank, seen) : new Map();
+  const left = pool.filter((q) => !old.has(q.id)).length;
+  let text = "";
+  if (undo) text = t.seenCleared;
+  else if (pool.length && left < pool.length)
+    text = kept ? t.seenKept(left) : repeats ? (shared ? t.seenShared : t.seenAgain)(repeats, plan.count) : t.seenLeft(left);
+  $("seen").hidden = !text;
+  if ($("seen-text").textContent !== text) $("seen-text").textContent = text;
+  $("seen-btn").textContent = undo ? t.seenUndo : t.seenClear;
 }
 
 const sectionChapters = (sec) => {
@@ -176,8 +231,8 @@ const sectionChapters = (sec) => {
 };
 
 function refresh() {
-  const plan = currentPlan(state.seed || "0000");
   drawPreview(plan);
+  drawSeen();
   $("clear").hidden = !picked().size;
   $("count").textContent = t.count(plan ? plan.chapters.length : 0, plan ? plan.count : 0);
   const note = [];
@@ -209,9 +264,10 @@ function reset() {
 }
 
 // Any change to the choices clears the finished paper.
-function change({ keepSeed = false } = {}) {
-  if (!keepSeed) {
-    state.seed = null;
+function change({ keepPlan = false } = {}) {
+  undo = null;
+  if (!keepPlan) {
+    choose();
     $("code-msg").textContent = "";
     if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   }
@@ -232,8 +288,7 @@ async function generate() {
   }
   reset();
   const mine = job;
-  const seed = state.seed || newSeed();
-  const plan = currentPlan(seed);
+  const making = plan;
   $("go").setAttribute("aria-busy", "true");
   const progress = (p) => {
     if (mine !== job) return;
@@ -242,17 +297,15 @@ async function generate() {
   };
   progress(0);
   try {
-    const { questions, answers } = await buildPapers(plan, progress);
+    const { questions, answers } = await buildPapers(making, progress);
     if (mine !== job) return;
-    state.seed = seed;
-    drawPreview(plan);
     const file = `${plan.subject.bm.replace(/ /g, "-")}-Kertas-${plan.paper}-${plan.code}`;
     urls = [questions, answers].map((b) => URL.createObjectURL(new Blob([b], { type: "application/pdf" })));
     Object.assign($("dl-q"), { href: urls[0], download: `${file}.pdf` });
     Object.assign($("dl-a"), { href: urls[1], download: `${file}-Skema.pdf` });
     $("code-out").textContent = plan.code;
     $("copy").textContent = t.copy;
-    history.replaceState(null, "", `#${plan.code}`);
+    $("go").removeAttribute("aria-busy");
     $("go").hidden = true;
     $("result").hidden = false;
     $("desk").classList.add("done");
@@ -272,12 +325,18 @@ async function generate() {
 
 function openCode(text) {
   const d = decodeCode(text);
-  if (!d || d.subject.hidden) return null;
-  Object.assign(state, { subject: d.subject, paper: d.paper, mode: d.mode, seed: d.seed });
+  if (!d || d.subject.hidden || !bank) return null;
+  const found = planPaper(bank, d);
+  if (!found) return null;
+  Object.assign(state, { subject: d.subject, paper: d.paper, mode: d.mode });
   state.picked[d.subject.id] = d.chapters;
-  change({ keepSeed: true });
+  plan = found;
+  shared = true;
+  kept = false;
+  countRepeats();
+  change({ keepPlan: true });
   drawChoices();
-  return currentPlan(d.seed)?.code || text.trim().toUpperCase();
+  return plan.code;
 }
 function showCode(open) {
   $("code-form").hidden = !open;
@@ -286,11 +345,11 @@ function showCode(open) {
 function tryCode(text) {
   const code = openCode(text);
   $("code-input").setAttribute("aria-invalid", !code);
-  $("code-msg").textContent = code ? t.codeOk(code) : decodeCode(text)?.subject.hidden ? t.codeHidden : t.codeBad;
+  $("code-msg").textContent = code ? t.codeOk(code) : decodeCode(text)?.subject.hidden ? t.codeHidden : bank ? t.codeBad : t.noBank;
 }
 function openFromHash() {
   const raw = location.hash.slice(1);
-  if (!/^[am][12][sp]-/i.test(raw)) return;
+  if (!/^[am][12][spn]-/i.test(raw)) return;
   showCode(true);
   $("code-input").value = raw;
   tryCode(raw);
@@ -300,14 +359,27 @@ function openFromHash() {
 $("go").addEventListener("click", generate);
 const tour = () => startTour(t, () => $("how").focus({ preventScroll: true }));
 $("how").addEventListener("click", tour);
-$("another").addEventListener("click", () => { state.seed = null; generate(); });
+$("another").addEventListener("click", () => {
+  choose(plan ? planIds(plan) : []);
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  $("code-msg").textContent = "";
+  refresh();
+  generate();
+});
+for (const id of ["dl-q", "dl-a"]) $(id).addEventListener("click", keep);
+$("seen-btn").addEventListener("click", () => {
+  const back = undo, before = seen;
+  writeSeen(back || []);
+  change();
+  if (!back) { undo = before; drawSeen(); }
+});
 $("clear").addEventListener("click", () => {
   picked().clear();
   change(); drawChapters();
   $("type-input").focus({ preventScroll: true });
 });
 $("copy").addEventListener("click", async () => {
-  try { await navigator.clipboard.writeText(location.href); $("copy").textContent = t.copied; }
+  try { await navigator.clipboard.writeText(`${location.origin}${location.pathname}#${plan.code}`); $("copy").textContent = t.copied; }
   catch { $("copy").textContent = t.copyFail; }
 });
 $("code-toggle").addEventListener("click", () => {
@@ -347,6 +419,7 @@ addEventListener("resize", stick);
 
 // ---------- start ----------
 restore();
+readSeen();
 buildCover();
 drawText();
 drawChoices();
@@ -357,6 +430,7 @@ try {
   bank = (await res.json()).questions;
   has = new Set(bank.map((q) => `${q.s}|${q.p}|${q.c}`));
   drawChapters();
+  choose();
   refresh();
   openFromHash();
   // First visit: show the way round, unless the student came to open a shared paper.

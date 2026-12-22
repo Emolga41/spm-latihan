@@ -130,6 +130,9 @@ input:focus-visible + .face, input:focus-visible + .bubble { outline: 3px solid 
 
 .note { max-width: 27rem; margin-inline: auto; color: var(--on-desk); }
 .note:not(:empty) { margin-top: 1rem; }
+.seen { max-width: 27rem; margin: 1rem auto 0; color: var(--on-desk); }
+.seen p { text-wrap: pretty; }
+.seen .text-btn { margin-left: -.25rem; }
 
 /* ---------- buttons ---------- */
 .btn { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; min-height: 48px; padding: .5rem 1.25rem; border: 1.5px solid transparent; border-radius: 8px; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; transition: transform 140ms var(--ease-out), background-color 150ms ease; }
@@ -183,7 +186,7 @@ footer p + p { margin-top: .5rem; }
   main { background: var(--desk); }
   .choose { background: var(--white); }
   aside, .rail { display: contents; }
-  .desk, .note { width: calc(100% - 2 * var(--gutter)); }
+  .desk, .note, .seen { width: calc(100% - 2 * var(--gutter)); }
   .action { position: sticky; bottom: 0; z-index: 2; max-width: none; margin-top: 1.5rem; padding: .5rem var(--gutter) calc(.625rem + env(safe-area-inset-bottom)); background: var(--white); border-top: 1px solid var(--rose-rule); }
   .action .count { display: block; font-size: .9375rem; margin-bottom: .25rem; }
   .action.done { position: static; background: none; border: 0; padding-bottom: 2rem; }
