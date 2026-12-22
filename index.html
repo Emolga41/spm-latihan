@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#ffffff">
+<meta name="description" content="Bina kertas latihan SPM daripada bab yang anda sudah belajar.">
+<title>Latihan Ikut Bab</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/barlow-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/barlow-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<a class="skip" href="#bab" data-t="skip"></a>
+<header class="top">
+  <p class="brand">Latihan Ikut Bab</p>
+  <button type="button" class="text-btn" id="code-toggle" aria-expanded="false" aria-controls="code-form" data-t="haveCode"></button>
+  <div class="lang" role="group" aria-label="Bahasa / Language">
+    <button type="button" data-lang="bm" aria-label="BM, Bahasa Melayu">BM</button>
+    <button type="button" data-lang="en" aria-label="EN, English">EN</button>
+  </div>
+  <form id="code-form" hidden novalidate>
+    <label for="code-input" data-t="codeLabel"></label>
+    <div class="field">
+      <input id="code-input" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="A2S-JR3-7QX4" aria-describedby="code-msg">
+      <button type="submit" class="btn quiet" data-t="codeOpen"></button>
+    </div>
+    <p id="code-msg" class="msg" role="status"></p>
+  </form>
+</header>
+
+<main>
+  <div class="choose">
+    <h1 data-t="title"></h1>
+    <p class="lead" data-t="lead"></p>
+
+    <fieldset class="subjects">
+      <legend class="sr" data-t="subject"></legend>
+      <div id="subjects"></div>
+      <details class="soon"><summary data-t="others"></summary><p id="soon-list"></p></details>
+    </fieldset>
+
+    <fieldset class="seg"><legend data-t="paper"></legend><div id="papers"></div></fieldset>
+    <fieldset class="seg"><legend data-t="mode"></legend><div id="modes"></div></fieldset>
+
+    <section id="bab" tabindex="-1" aria-labelledby="bab-h">
+      <div class="row"><h2 id="bab-h" data-t="chapters"></h2><button type="button" class="text-btn" id="clear" data-t="clear"></button></div>
+      <form id="type-form" novalidate>
+        <label for="type-input" data-t="typeLabel"></label>
+        <div class="field">
+          <input id="type-input" autocomplete="off" spellcheck="false" aria-describedby="type-msg" enterkeyhint="done">
+          <button type="submit" class="btn quiet" data-t="add"></button>
+        </div>
+        <p id="type-msg" class="msg" role="status"></p>
+      </form>
+      <div id="chapters"></div>
+    </section>
+  </div>
+
+  <aside aria-labelledby="preview-h">
+    <div class="rail">
+      <h2 class="sr" id="preview-h" data-t="preview"></h2>
+      <div class="desk" id="desk">
+        <div class="sheet skema" aria-hidden="true" lang="ms"><span>SKEMA JAWAPAN</span><span id="skema-code"></span></div>
+        <div class="sheet paper" id="paper" lang="ms"></div>
+      </div>
+      <div class="note" id="note" role="status"></div>
+      <div class="action" id="action">
+        <p class="count" id="count"></p>
+        <button type="button" class="btn main" id="go"><span class="bar" id="bar"></span><span id="go-text"></span></button>
+        <p class="msg" id="go-msg" role="alert"></p>
+        <div id="result" hidden>
+          <p class="ready" id="ready" tabindex="-1" data-t="ready"></p>
+          <a class="btn main" id="dl-q" data-t="dlQ"></a>
+          <a class="btn outline" id="dl-a" data-t="dlA"></a>
+          <p class="codeline"><span data-t="codeIs"></span> <strong id="code-out"></strong></p>
+          <div class="again">
+            <button type="button" class="text-btn" id="copy" data-t="copy"></button>
+            <button type="button" class="text-btn" id="another" data-t="another"></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<footer><p data-t="foot1"></p><p data-t="foot2"></p></footer>
+<noscript>Laman ini memerlukan JavaScript. This site needs JavaScript.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
