@@ -1,7 +1,8 @@
-import { SUBJECTS, SOON_SUBJECTS } from "./spm.js";
+import { SUBJECTS } from "./spm.js";
 import { planPaper, newSeed, decodeCode, parseChapters } from "./plan.js";
 import { buildPapers } from "./pdf.js";
 import { TEXT } from "./i18n.js";
+import { startTour, tourSeen } from "./tour.js";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "latihan-ikut-bab";
@@ -42,7 +43,7 @@ function restore() {
     const d = JSON.parse(localStorage.getItem(STORE));
     if (!d) return;
     if (TEXT[d.lang]) state.lang = d.lang;
-    state.subject = SUBJECTS.find((s) => s.id === d.subject) || state.subject;
+    state.subject = SUBJECTS.find((s) => s.id === d.subject && !s.hidden) || state.subject;
     state.paper = d.paper === 1 && !state.subject.papers[1].soon ? 1 : 2;
     state.mode = d.mode === "all" ? "all" : "spm";
     for (const s of SUBJECTS)
@@ -66,16 +67,10 @@ function drawText() {
   for (const el of document.querySelectorAll("[data-t]")) el.textContent = t[el.dataset.t];
   for (const b of document.querySelectorAll("[data-lang]")) b.setAttribute("aria-pressed", b.dataset.lang === state.lang);
   $("type-input").placeholder = t.typeHint;
-  $("soon-list").textContent = t.othersList(SOON_SUBJECTS.map(name).join(", "));
   $("go-text").textContent = t.go;
 }
 
 function drawChoices() {
-  radios($("subjects"), "subject", SUBJECTS.map((x) => ({ value: x.id, name: name(x) })), state.subject.id, (id) => {
-    state.subject = SUBJECTS.find((x) => x.id === id);
-    if (state.subject.papers[state.paper].soon) state.paper = 2;
-    change(); drawPapers(); drawChapters();
-  });
   drawPapers();
   radios($("modes"), "mode", [
     { value: "spm", name: t.spm, info: t.spmInfo },
@@ -277,7 +272,7 @@ async function generate() {
 
 function openCode(text) {
   const d = decodeCode(text);
-  if (!d) return null;
+  if (!d || d.subject.hidden) return null;
   Object.assign(state, { subject: d.subject, paper: d.paper, mode: d.mode, seed: d.seed });
   state.picked[d.subject.id] = d.chapters;
   change({ keepSeed: true });
@@ -291,7 +286,7 @@ function showCode(open) {
 function tryCode(text) {
   const code = openCode(text);
   $("code-input").setAttribute("aria-invalid", !code);
-  $("code-msg").textContent = code ? t.codeOk(code) : t.codeBad;
+  $("code-msg").textContent = code ? t.codeOk(code) : decodeCode(text)?.subject.hidden ? t.codeHidden : t.codeBad;
 }
 function openFromHash() {
   const raw = location.hash.slice(1);
@@ -303,6 +298,8 @@ function openFromHash() {
 
 // ---------- events ----------
 $("go").addEventListener("click", generate);
+const tour = () => startTour(t, () => $("how").focus({ preventScroll: true }));
+$("how").addEventListener("click", tour);
 $("another").addEventListener("click", () => { state.seed = null; generate(); });
 $("clear").addEventListener("click", () => {
   picked().clear();
@@ -362,6 +359,8 @@ try {
   drawChapters();
   refresh();
   openFromHash();
+  // First visit: show the way round, unless the student came to open a shared paper.
+  if (!tourSeen() && !location.hash) document.fonts.ready.then(tour);
 } catch (e) {
   console.error(e);
   $("go-msg").textContent = t.noBank;

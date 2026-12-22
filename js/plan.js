@@ -89,15 +89,24 @@ function levelTargets(count, ratio) {
 
 // Pick `count` questions whose marks total `marks`, spread over the chapters
 // and, where a ratio is given, close to the Rendah : Sederhana : Tinggi split.
-export function pickSet(pool, count, marks, ratio, r) {
+// `before` holds the questions of earlier sections: their chapters come second, and
+// a question that another trial paper repeats almost word for word (same `t`) is avoided.
+export function pickSet(pool, count, marks, ratio, r, before = []) {
   if (pool.length <= count) return pool.slice();
   const target = ratio && levelTargets(count, ratio);
   const nChapters = new Set(pool.map((q) => q.c)).size;
   const fair = Math.ceil(count / nChapters);
+  const used = {}, twins = before.filter((q) => q.t).map((q) => q.t);
+  for (const q of before) used[q.c] = (used[q.c] || 0) + 1;
   const cost = (set) => {
     const per = {}, lev = { R: 0, S: 0, T: 0 };
     let c = marks == null ? 0 : Math.abs(sum(set) - marks) * 100;
-    for (const q of set) { per[q.c] = (per[q.c] || 0) + 1; lev[q.l]++; }
+    const seen = twins.slice();
+    for (const q of set) {
+      per[q.c] = (per[q.c] || 0) + 1; lev[q.l]++;
+      c += used[q.c] || 0;
+      if (q.t) { if (seen.includes(q.t)) c += 60; seen.push(q.t); }
+    }
     for (const k in per) c += Math.max(0, per[k] - fair) * 6;
     c += (Math.min(count, nChapters) - Object.keys(per).length) * 5;
     if (target) for (const k in target) c += Math.abs(lev[k] - target[k]) * 3;
@@ -153,6 +162,7 @@ export function planPaper(bank, { subject, paper, mode, chapters, seed }) {
   const r = rng(code);
   const pool = bank.filter((q) => q.s === subject.id && q.p === paper && chapters.has(q.c));
   let number = 1;
+  const before = [];
   const sections = fmt.sections.map((spec) => {
     const avail = pool.filter((q) => q.sec === spec.id);
     let items = [];
@@ -168,8 +178,9 @@ export function planPaper(bank, { subject, paper, mode, chapters, seed }) {
     } else {
       // Sections where every question carries the same marks only need the count.
       const goal = spec.each ? null : spec.marks;
-      items = pickSet(avail, spec.count, goal, subject.difficulty, r).map((q) => [q]);
+      items = pickSet(avail, spec.count, goal, subject.difficulty, r, before).map((q) => [q]);
     }
+    before.push(...items.flat());
     const questions = items
       .map((parts) => ({ parts, marks: sum(parts), level: Math.max(...parts.map((p) => LEVEL[p.l])), key: r() }))
       .sort((a, b) => a.level - b.level || a.key - b.key)

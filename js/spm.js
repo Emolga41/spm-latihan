@@ -1,4 +1,5 @@
 // The single source of truth for SPM (KSSM) subjects, chapters and paper formats.
+// A subject with `hidden` is not offered on the page. Remove the flag to bring it back.
 
 const ch = (id, bm, en) => {
   const [, form, no] = id.match(/^F(\d)-(\d+)$/);
@@ -64,6 +65,7 @@ export const SUBJECTS = [
   {
     id: "math",
     letter: "M",
+    hidden: true, // off for now; its questions stay in the bank
     code: "1449",
     bm: "Matematik",
     en: "Mathematics",
@@ -123,17 +125,6 @@ export const SUBJECTS = [
       },
     },
   },
-];
-
-export const SOON_SUBJECTS = [
-  { bm: "Fizik", en: "Physics" },
-  { bm: "Kimia", en: "Chemistry" },
-  { bm: "Biologi", en: "Biology" },
-  { bm: "Sejarah", en: "History" },
-  { bm: "Bahasa Melayu", en: "Malay Language" },
-  { bm: "Bahasa Inggeris", en: "English" },
-  { bm: "Prinsip Perakaunan", en: "Principles of Accounting" },
-  { bm: "Ekonomi", en: "Economics" },
 ];
 
 export const INSTRUCTIONS = [

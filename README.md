@@ -1,8 +1,9 @@
 # Latihan Ikut Bab
 
-Build an SPM practice paper from only the chapters you have learnt. Pick the subject, the paper and the chapters, then download a question paper with writing space and a matching skema.
+Build an SPM Additional Mathematics practice paper from only the chapters you have learnt. Pick the paper and the chapters, then download a question paper with writing space and a matching skema.
 
-- Matematik Tambahan (3472) Kertas 1 and 2, Matematik (1449) Kertas 2
+- Matematik Tambahan (3472) Kertas 1 and 2
+- Every question names the trial paper, year and question number it came from
 - Section counts, marks and "answer any" rules follow the SPM format
 - A paper code or link rebuilds the same paper
 

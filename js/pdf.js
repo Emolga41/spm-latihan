@@ -9,6 +9,7 @@ const NUM = 28;               // width of the question number column
 const PX = 72 / 150;          // snapshots are stored at 150 dpi
 const REF_PX = 72 / 170;      // formula pages at 170 dpi
 const PARTS = "abcdefgh";
+const source = (part, paper) => `Percubaan SPM ${part.src}, Kertas ${paper}, soalan ${part.no}${part.part ? `(${part.part})` : ""}`;
 const BANK = new URL("../bank/", import.meta.url);
 
 let libReady;
@@ -74,6 +75,9 @@ function embedSnapshot(lib, doc, buffer) {
   return { ref, width, height };
 }
 
+// pdf-lib measures with kerning but draws without it, so add up the letters instead.
+const widthOf = (font, str, size) => [...str].reduce((w, c) => w + font.widthOfTextAtSize(c, size), 0);
+
 class Sheet {
   static async create(lib, title, images) {
     const s = new Sheet();
@@ -99,7 +103,7 @@ class Sheet {
   text(str, x, size = 11, font = this.reg, color = this.black, y = this.y) {
     this.p.drawText(str, { x, y, size, font, color });
   }
-  right(str, x, size, font = this.reg, y = this.y) { this.text(str, x - font.widthOfTextAtSize(str, size), size, font, this.black, y); }
+  right(str, x, size, font = this.reg, y = this.y) { this.text(str, x - widthOf(font, str, size), size, font, this.black, y); }
   mid(str, size, font = this.reg, color = this.black, x0 = X, x1 = RIGHT) {
     this.text(str, (x0 + x1) / 2 - font.widthOfTextAtSize(str, size) / 2, size, font, color);
   }
@@ -201,7 +205,10 @@ function cover(s, plan, isSkema) {
       for (const q of sec.questions) {
         y -= rh; centre(String(q.number), cols[0], cols[1], y + 5); centre(String(q.marks), cols[1], cols[2], y + 5); rule();
         const from = new Set(q.parts.map((p) => p.src));
-        if (isSkema) centre(from.size > 1 ? "Pelbagai" : [...from][0], cols[2], cols[3], y + 5.5, s.reg, 8);
+        if (isSkema) {
+          const name = from.size > 1 ? "Pelbagai" : [...from][0];
+          centre(name, cols[2], cols[3], y + 5.5, s.reg, Math.min(8, (8 * (cols[3] - cols[2] - 6)) / s.reg.widthOfTextAtSize(name, 8)));
+        }
       }
     } else {
       y -= rh; centre(sec.id, cols[0], cols[1], y + 6); centre(String(sec.marks), cols[1], cols[2], y + 6); rule();
@@ -229,6 +236,11 @@ function cover(s, plan, isSkema) {
   for (const sec of rows) {
     const n = sec.questions.length;
     s.para(`Bahagian ${sec.id}: ${n} soalan, jawab ${sec.answerAll ? "semua" : sec.answer} (${sec.marks} markah)`, X, lw, 10);
+  }
+  if (isSkema) {
+    s.y -= 8;
+    s.text("Cara membaca skema", X, 10.5, s.bold); s.y -= 14;
+    s.para("Setiap 1, K1, N1 atau P1 di tepi langkah bernilai 1 markah. Skema ini dipetik terus daripada kertas percubaan yang tertulis di atas setiap jawapan.", X, lw, 10);
   }
   s.y -= 8;
   s.text("Bab yang diuji", X, 10.5, s.bold); s.y -= 14;
@@ -269,11 +281,12 @@ function sectionHead(s, sec) {
 // Writing room: about two handwritten lines a mark, never less than 45 mm.
 const answerHeight = (marks) => Math.min(Math.max(marks * 17, 45), 215) * MM;
 
-function answerSpace(s, marks, number) {
+function answerSpace(s, marks, number, from) {
   let h = answerHeight(marks);
   if (s.room() < 38 * MM) s.page();
   s.text("Jawapan / ", X + NUM, 11, s.reg, s.black, s.y - 10);
   s.text("Answer:", X + NUM + s.reg.widthOfTextAtSize("Jawapan / ", 11), 11, s.ital, s.black, s.y - 10);
+  s.text(from, RIGHT - widthOf(s.ital, from, 9), 9, s.ital, s.grey, s.y - 10);
   // Continue on a clean page when this one runs out well before the space is used.
   if (h - s.room() > 60 * MM) {
     h -= s.room();
@@ -309,17 +322,22 @@ async function questionPaper(lib, plan, images) {
     for (const q of sec.questions) {
       // A long question starts on its own page, as it does in the exam.
       if (!first && s.room() < 0.55 * (TOP - BOTTOM) && q.marks >= 6) s.page();
+      // Keep the section heading and its first question on one page, a little smaller if it must be.
+      const head = await s.image(q.parts[0].q[0][0]);
+      const tall = head.height * Math.min(PX, (RIGHT - X - NUM) / head.width) + 4;
+      const squeeze = first && tall + 38 * MM > s.room() && s.room() / tall > 0.8;
       first = false;
       for (const [i, part] of q.parts.entries()) {
         const labelled = q.parts.length > 1;
         for (const [k, img] of part.q.entries())
           await s.snapshot(img, {
             x: X + NUM + (labelled ? 22 : 0),
-            keep: k === part.q.length - 1 ? 38 * MM : 0,
+            keep: k === part.q.length - 1 && !(squeeze && i === 0 && k === 0) ? 38 * MM : 0,
+            cap: squeeze && i === 0 && k === 0 ? s.room() : undefined,
             number: i === 0 && k === 0 && q.number,
             label: labelled && k === 0 && PARTS[i],
           });
-        answerSpace(s, part.m, q.number);
+        answerSpace(s, part.m, q.number, source(part, plan.paper));
         if (part.g) { graphPaper(s, q.number); s.y = 0; }
       }
     }
@@ -345,7 +363,7 @@ async function skema(lib, plan, images) {
         s.text(tag, X, 12, s.bold);
         s.right(`${part.m} markah`, RIGHT, 11, s.bold);
         s.y -= 13;
-        s.text(`Percubaan ${part.src}, Kertas ${plan.paper}${part.no ? `, soalan asal ${part.no}${part.part ? `(${part.part})` : ""}` : ""}`, X, 9, s.ital, s.grey);
+        s.text(source(part, plan.paper), X, 9, s.ital, s.grey);
         s.y -= 10;
         for (const [k, a] of part.a.entries()) await s.snapshot(a, { x: X, cap: k ? undefined : cap });
         s.y -= 12;
